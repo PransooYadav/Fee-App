@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="hi"><head><meta charset="utf-8">
+<title>Fee Portal</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--mu:#6b7280;--ac:#2f6fed;--ok:#15803d;--bad:#b91c1c;--bd:#e5e7eb;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#14161a;--card:#1e2126;--tx:#eceef1;--mu:#9aa1ab;--ac:#6d9bff;--ok:#4ade80;--bad:#f87171;--bd:#2d3138}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,sans-serif;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+#app{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:8px 0 2px}h2{font-size:18px;margin:0 0 8px}
+.mu{color:var(--mu);font-size:14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin:12px 0}
+input{width:100%;padding:11px;margin:5px 0;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit}
+button{padding:11px 14px;border-radius:10px;border:0;background:var(--ac);color:#fff;font:inherit;font-weight:600}
+button.g{background:transparent;color:var(--ac);border:1px solid var(--bd)}
+button.r{background:var(--bad)}button:disabled{opacity:.5}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.stats b{display:block;font-size:19px}
+.pay{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--bd);align-items:center}
+.err{color:var(--bad);font-size:14px;margin:6px 0}
+.hd{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.sm{padding:6px 10px;font-size:14px}
+</style></head>
+<body><div id="app"></div>
+<script type="module">
+import {initializeApp,deleteApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged,createUserWithEmailAndPassword} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,doc,setDoc,updateDoc,deleteDoc,onSnapshot,collection} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+/* ====== YAHAN APNA FIREBASE CONFIG AUR ADMIN EMAIL DAALO ====== */
+const CFG={apiKey:"AIzaSyBX2lGBRVYI-EEitL78d7wVPH0FSeA2ROU",authDomain:"fee-submit-app.firebaseapp.com",projectId:"fee-submit-app",appId:"1:268464532634:web:baa48fdfbd062cb6df0323"};
+const ADMIN_EMAIL="yadavpransoo@gmail.com";
+/* =============================================================== */
+
+const fapp=initializeApp(CFG),auth=getAuth(fapp),db=getFirestore(fapp);
+const $=s=>document.querySelector(s);
+const toEmail=u=>u.includes('@')?u.trim():u.trim().toLowerCase()+'@fees.local';
+const inr=n=>'₹'+Number(n||0).toLocaleString('en-IN');
+const paid=s=>(s.pay||[]).reduce((a,p)=>a+p.a,0);
+function h(t,a,...k){const e=document.createElement(t);for(const x in a||{}){if(x.startsWith('on'))e[x]=a[x];else if(x==='class')e.className=a[x];else e.setAttribute(x,a[x]);}k.flat().forEach(c=>e.append(c instanceof Node?c:String(c==null?'':c)));return e;}
+
+let user,rec,loaded=false,list=[],open=null,msg='',busy=false,confirmDel=null,unsubs=[];
+const F={};
+function inp(ph,key,type){const e=h('input',{placeholder:ph,type:type||'text',autocomplete:'off',autocapitalize:'none'});e.value=F[key]||'';e.oninput=()=>F[key]=e.value;return e;}
+const isAdmin=()=>user&&user.email===ADMIN_EMAIL;
+function R(){const a=$('#app');a.replaceChildren(!user?login():isAdmin()?admView():stuView());}
+
+onAuthStateChanged(auth,u=>{
+  unsubs.forEach(f=>f());unsubs=[];user=u;rec=null;loaded=false;list=[];
+  if(u){
+    if(isAdmin())unsubs.push(onSnapshot(collection(db,'students'),s=>{list=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.name.localeCompare(b.name));R();},e=>{msg=e.message;R();}));
+    else unsubs.push(onSnapshot(doc(db,'students',u.uid),s=>{rec=s.exists()?s.data():null;loaded=true;R();},e=>{msg=e.message;R();}));
+  }
+  R();
+});
+
+function login(){
+  const u=inp('Username (admin: email)','lu'),p=inp('Password','lp','password');
+  return h('div',{},h('h1',{},'Fee Portal'),h('div',{class:'mu'},'Login karke fee dekhein'),
+    h('div',{class:'card'},u,p,msg?h('div',{class:'err'},msg):'',
+      h('button',{style:'width:100%;margin-top:6px',disabled:busy,onclick:async()=>{
+        busy=true;msg='';R();
+        try{await signInWithEmailAndPassword(auth,toEmail(F.lu||''),F.lp||'');F.lp='';}
+        catch(e){msg='Username ya password galat hai.';}
+        busy=false;R();}},'Login')));
+}
+
+function stuView(){
+  const w=h('div',{});
+  if(!loaded)return h('div',{class:'card mu'},'Load ho raha hai...');
+  if(!rec)return h('div',{},h('div',{class:'card'},'Aapka fee record abhi nahi bana. Admin se sampark karein.'),msg?h('div',{class:'err'},msg):'',h('button',{class:'g',onclick:()=>signOut(auth)},'Logout'));
+  const pd=paid(rec),due=rec.total-pd;
+  return h('div',{},h('h1',{},'Namaste, '+rec.name),h('div',{class:'mu'},rec.cls||''),
+    h('div',{class:'card stats'},h('div',{},h('span',{class:'mu'},'Total fee'),h('b',{},inr(rec.total))),h('div',{},h('span',{class:'mu'},'Jama'),h('b',{style:'color:var(--ok)'},inr(pd))),h('div',{},h('span',{class:'mu'},'Baaki'),h('b',{style:'color:'+(due>0?'var(--bad)':'var(--ok)')},inr(due)))),
+    h('div',{class:'card'},h('h2',{},'Payment history'),(rec.pay||[]).length?rec.pay.map(p=>h('div',{class:'pay'},h('div',{},h('b',{},inr(p.a)),h('div',{class:'mu'},p.d+(p.n?' · '+p.n:''))))):h('div',{class:'mu'},'Abhi tak koi payment darj nahi hai.')),
+    h('button',{class:'g',onclick:()=>signOut(auth)},'Logout'));
+}
+
+async function addStudent(){
+  const un=(F.u||'').trim().toLowerCase(),name=(F.n||'').trim();
+  if(!name||!/^[a-z0-9._-]+$/.test(un)||(F.p||'').length<6){msg='Naam, username (sirf a-z, 0-9, . _ -) aur 6+ akshar ka password zaroori hai.';return R();}
+  busy=true;msg='';R();
+  const sec=initializeApp(CFG,'sec'+Date.now());
+  try{
+    const a2=getAuth(sec);
+    const c=await createUserWithEmailAndPassword(a2,toEmail(un),F.p);
+    await signOut(a2);
+    await setDoc(doc(db,'students',c.user.uid),{name,cls:(F.c||'').trim(),username:un,total:+F.t||0,pay:[]});
+    open=c.user.uid;['n','c','u','p','t'].forEach(k=>F[k]='');
+  }catch(e){msg=e.code==='auth/email-already-in-use'?'Ye username pehle se hai.':'Error: '+e.message;}
+  await deleteApp(sec);busy=false;R();
+}
+
+function admView(){
+  const w=h('div',{},h('h1',{},'Admin panel'),h('div',{class:'mu'},list.length+' students'));
+  if(msg)w.append(h('div',{class:'err'},msg));
+  w.append(h('div',{class:'card'},h('h2',{},'Naya student'),inp('Student ka naam','n'),inp('Class / batch','c'),h('div',{class:'row'},inp('Username','u'),inp('Password (6+)','p')),inp('Total fee (₹)','t','number'),
+    h('button',{style:'width:100%;margin-top:6px',disabled:busy,onclick:addStudent},busy?'Ho raha hai...':'Student jodo')));
+  list.forEach(s=>{
+    const due=s.total-paid(s);
+    const card=h('div',{class:'card'},h('div',{class:'hd',style:'cursor:pointer',onclick:()=>{open=open===s.id?null:s.id;confirmDel=null;R()}},h('div',{},h('b',{},s.name),h('div',{class:'mu'},s.username+(s.cls?' · '+s.cls:''))),h('b',{style:'color:'+(due>0?'var(--bad)':'var(--ok)')},due>0?inr(due)+' baaki':'Clear')));
+    if(open===s.id){
+      const ref=doc(db,'students',s.id),k='t'+s.id;
+      const run=async f=>{try{msg='';await f();}catch(e){msg='Error: '+e.message;R();}};
+      F[k]=F[k]??s.total;F['a'+s.id]=F['a'+s.id]||'';F['d'+s.id]=F['d'+s.id]||new Date().toISOString().slice(0,10);
+      card.append(h('div',{style:'margin-top:10px'},h('div',{class:'mu'},'Total fee'),h('div',{class:'row'},inp('Total','t'+s.id,'number'),h('button',{class:'g',onclick:()=>run(()=>updateDoc(ref,{total:+F[k]||0}))},'Update')),
+        h('div',{class:'mu',style:'margin-top:10px'},'Nayi payment'),h('div',{class:'row'},inp('Amount (₹)','a'+s.id,'number'),inp('','d'+s.id,'date')),inp('Note (cash / UPI...)','n'+s.id),
+        h('button',{style:'width:100%',onclick:()=>run(async()=>{const a=+F['a'+s.id];if(!(a>0)){msg='Sahi amount likhein.';return R();}await updateDoc(ref,{pay:[...(s.pay||[]),{a,d:F['d'+s.id],n:(F['n'+s.id]||'').trim()}]});F['a'+s.id]='';F['n'+s.id]='';})},'Payment jodo'),
+        (s.pay||[]).map((p,i)=>h('div',{class:'pay'},h('div',{},h('b',{},inr(p.a)),h('div',{class:'mu'},p.d+(p.n?' · '+p.n:''))),h('button',{class:'g sm',onclick:()=>run(()=>updateDoc(ref,{pay:s.pay.filter((_,j)=>j!==i)}))},'Hatao'))),
+        confirmDel===s.id?h('div',{class:'row',style:'margin-top:10px'},h('button',{class:'r',onclick:()=>run(async()=>{await deleteDoc(ref);open=null;confirmDel=null;})},'Haan, record delete'),h('button',{class:'g',onclick:()=>{confirmDel=null;R()}},'Nahi')):h('button',{class:'g',style:'margin-top:10px;color:var(--bad)',onclick:()=>{confirmDel=s.id;R()}},'Fee record delete karein')));
+    }
+    w.append(card);
+  });
+  w.append(h('button',{class:'g',onclick:()=>signOut(auth)},'Logout'));
+  return w;
+}
+R();
+</script></body></html>
